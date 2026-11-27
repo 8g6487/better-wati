@@ -1,5 +1,4 @@
-# Betterwati — Wati 團隊收件箱的主題與介面精簡（Tampermonkey 版）
-給 [Wati](https://live.wati.io) 團隊收件箱用的使用者腳本：自訂配色、隱藏用不到的區塊、微調外觀、對話排序。
+# Betterwati 
 ## 安裝
 1. 先裝 [Tampermonkey](https://chromewebstore.google.com/detail/tampermonkey/dhdgffkkebhmkfjojejmpbldmpobfkfo)（或任何支援 `==UserScript==` 的管理器）
 2. 點這個連結，管理器會跳出安裝頁 → 按**安裝**：
