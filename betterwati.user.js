@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Betterwati —— Wati 主題 / 介面精簡
 // @namespace    betterwati
-// @version      1.3.2
+// @version      1.3.5
 // @description  Wati 團隊收件箱：自訂配色主題、介面精簡、對話排序、訂單號連結、訂單框
 // @author       betterwati
 // @match        https://live.wati.io/7/*
@@ -351,6 +351,7 @@ html[data-bw-theme] #bw-time-filter-bar input,
 html[data-bw-theme] #bw-time-filter-bar button{background-color:var(--bw-surface)!important;color:var(--bw-text)!important;border-color:var(--bw-border)!important}
 html[data-bw-theme] #bw-order-box button{background-color:var(--bw-accent)!important;color:var(--bw-accent-text)!important;border-color:var(--bw-accent)!important}
 html[data-bw-theme] #bw-order-box{background-color:var(--bw-surface)!important;border-color:var(--bw-border)!important}
+html[data-bw-theme] #bw-order-box .bw-order-hint{color:var(--bw-text-muted)!important}
 html[data-bw-theme] #bw-time-filter-bar{border-bottom-color:var(--bw-border)!important}
 html[data-bw-theme] #bw-time-filter-bar span{color:var(--bw-text-muted)!important}
 html[data-bw-theme] #bw-time-filter-bar button.on{background-color:var(--bw-accent)!important;color:var(--bw-accent-text)!important;border-color:var(--bw-accent)!important}
@@ -1004,111 +1005,6 @@ html[data-bw-theme] #bw-time-filter-bar button.on{background-color:var(--bw-acce
   }
 
   /* ------------------------------------------------------------------ */
-  /* 遠端設定（把主題／隱藏／微調放在 Gist / 任何 URL，擴充定期抓取）    */
-  /* ------------------------------------------------------------------ */
-
-  const REMOTE_KEY = "bw-remote-v1";
-  let remoteUrl = "";
-  let remoteTimer = 0;
-  let lastRemoteAt = 0;
-
-  function readRemote() {
-    try {
-      return localStorage.getItem(REMOTE_KEY) || "";
-    } catch (e) {
-      return "";
-    }
-  }
-
-  function writeRemote(u) {
-    remoteUrl = String(u || "").trim();
-    try {
-      localStorage.setItem(REMOTE_KEY, remoteUrl);
-    } catch (e) {
-      /* ignore */
-    }
-    try {
-      if (window.chrome && chrome.storage && chrome.storage.local) {
-        chrome.storage.local.set({ [REMOTE_KEY]: remoteUrl });
-      }
-    } catch (e) {
-      /* ignore */
-    }
-  }
-
-  /* 遠端 JSON 格式（全部可選）：
-     {
-       "theme": {"id":"navy","name":"深海","colors":{"bg":"#0f1218","surface":"#171b23","text":"#e6eaf2","accent":"#4f8cff","in":"#1d3a2e"}},
-       "hide":  {"trial":true,"ai":true,"channels":true,"filters":true,"navcol":false},
-       "adv":   {"fs":100,"radius":15,"gap":16,"bubble":400,"shadow":true,"css":".chat-text{letter-spacing:0}"}
-     } */
-  function applyRemotePayload(p) {
-    if (!p || typeof p !== "object") return false;
-    let changed = false;
-
-    const theme = p.theme || (p.colors ? { colors: p.colors } : null);
-    if (theme && theme.colors && theme.colors.bg) {
-      const s = {
-        id: theme.id || "remote",
-        name: theme.name || "遠端主題",
-        colors: Object.assign({}, theme.colors),
-      };
-      saved = s;
-      draft = clone(s);
-      writeLocal(s);
-      applyTheme(s);
-      changed = true;
-    }
-
-    if (p.hide && typeof p.hide === "object") {
-      hideCfg = Object.assign(defaultHide(), p.hide);
-      writeHide(hideCfg);
-      runHidePass();
-      changed = true;
-    }
-
-    if (p.adv && typeof p.adv === "object") {
-      writeAdv(Object.assign({}, adv, p.adv));
-      applyAdv();
-      changed = true;
-    }
-    return changed;
-  }
-
-  function syncRemote() {
-    if (!remoteUrl) return Promise.resolve(false);
-    return fetch(remoteUrl, { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error("HTTP " + r.status))))
-      .then((p) => {
-        applyRemotePayload(p);
-        lastRemoteAt = Date.now();
-        document.documentElement.setAttribute(
-          "data-bw-remote",
-          new Date(lastRemoteAt).toLocaleTimeString()
-        );
-        document.documentElement.removeAttribute("data-bw-remote-err");
-        return true;
-      })
-      .catch((e) => {
-        document.documentElement.setAttribute(
-          "data-bw-remote-err",
-          String((e && e.message) || e).slice(0, 120)
-        );
-        return false;
-      });
-  }
-
-  function scheduleRemote() {
-    if (remoteTimer) clearInterval(remoteTimer);
-    remoteTimer = 0;
-    if (!remoteUrl) return;
-    // 每 2 分鐘抓一次；設定改了不用重新載入擴充
-    remoteTimer = setInterval(() => {
-      syncRemote();
-    }, 120000);
-  }
-
-  /* ------------------------------------------------------------------ */
   /* 面板                                                                */
   /* ------------------------------------------------------------------ */
 
@@ -1208,18 +1104,6 @@ textarea.css{
   color:var(--bw-text,#23272c);font:inherit;font-size:11px;line-height:1.45;
   font-family:ui-monospace,SFMono-Regular,Menlo,monospace
 }
-.remote{display:flex;gap:6px;margin-bottom:7px}
-.remote input.url{
-  flex:1;min-width:0;height:27px;padding:0 7px;border:1px solid var(--bw-border,#dbe0e6);
-  border-radius:6px;background:var(--bw-surface,#fff);color:var(--bw-text,#23272c);
-  font:inherit;font-size:11px
-}
-.remote button{
-  flex:0 0 54px;height:27px;border-radius:6px;font:inherit;font-size:11.5px;cursor:pointer;
-  border:1px solid var(--bw-border,#d9dde3);background:var(--bw-surface-2,#f3f4f7);color:var(--bw-text,#23272c)
-}
-.remote button:hover{background:var(--bw-surface-3,#e9ebef)}
-.rstat{margin:0 0 9px;font-size:10px;color:var(--bw-text-faint,#9aa1a9);line-height:1.45}
 `;
 
   const PALETTE_SVG =
@@ -1250,7 +1134,6 @@ textarea.css{
       '<button type="button" data-p="color" class="on">顏色</button>' +
       '<button type="button" data-p="hide">精簡</button>' +
       '<button type="button" data-p="adv">微調</button>' +
-      '<button type="button" data-p="remote">遠端</button>' +
       "</div>" +
       '<div class="bd">' +
       '<div class="pane on" data-pane="color">' +
@@ -1270,13 +1153,6 @@ textarea.css{
       '<textarea class="css" spellcheck="false" placeholder=".chat-text{letter-spacing:.2px}"></textarea>' +
       '<p class="hint">滑桿即時生效、自動記住；預設值等於 Wati 原本的樣子。</p>' +
       "</div>" +
-      '<div class="pane" data-pane="remote">' +
-      '<div class="lbl">遠端設定</div>' +
-      '<div class="remote"><input class="url" type="url" spellcheck="false" placeholder="https://…/betterwati.json">' +
-      '<button class="sync" type="button">同步</button></div>' +
-      '<p class="rstat"></p>' +
-      '<p class="hint">貼一個公開 JSON 網址（Gist raw / GitHub raw），每 2 分鐘自動抓一次。<br/><b>這裡只同步「設定」（顏色／隱藏／微調），不會更新插件程式碼。</b><br/>要用新版的插件功能，仍然要在 chrome://extensions 按「重新載入」——<br/>想連程式碼都自動更新，請看 README 的「更新插件程式碼」一章。<br/>格式：{"theme":{"colors":{…}},"hide":{…},"adv":{…}}</p>' +
-      "</div>" +
       "</div>" +
       '<div class="ft"><button class="reset" type="button">還原預設</button><button class="save primary" type="button">儲存</button></div>' +
       "</div>";
@@ -1287,7 +1163,7 @@ textarea.css{
     const presetsEl = wrap.querySelector(".presets");
     const fieldsEl = wrap.querySelector(".fields");
 
-    // 分頁切換（顏色／精簡／微調／遠端）
+    // 分頁切換（顏色／精簡／微調）
     const tabsEl = wrap.querySelector(".tabs");
     const panes = Array.prototype.slice.call(wrap.querySelectorAll(".pane"));
     function showPane(name) {
@@ -1403,34 +1279,6 @@ textarea.css{
       }, 250);
     });
 
-    // 遠端設定
-    const urlInput = wrap.querySelector(".remote input.url");
-    const stat = wrap.querySelector(".rstat");
-    function renderRemoteStat() {
-      if (!remoteUrl) {
-        stat.textContent = "未設定：填入一個 JSON 網址（GitHub Gist / raw），就能線上即時改主題。";
-        return;
-      }
-      const err = document.documentElement.getAttribute("data-bw-remote-err");
-      stat.textContent = err
-        ? "上次同步失敗：" + err
-        : lastRemoteAt
-        ? "上次同步：" + new Date(lastRemoteAt).toLocaleTimeString() + "（每 2 分鐘自動同步）"
-        : "每 2 分鐘自動同步一次。";
-    }
-    wrap.querySelector(".sync").addEventListener("click", () => {
-      writeRemote(urlInput.value);
-      scheduleRemote();
-      stat.textContent = remoteUrl ? "同步中…" : "網址是空的";
-      if (!remoteUrl) return;
-      syncRemote().then((ok) => {
-        renderRemoteStat();
-        if (ok) {
-          renderPanel();
-          panel.hidden = false;
-        }
-      });    });
-
     function renderAdv() {
       ADV_ITEMS.forEach((it) => {
         const { range, val } = advInputs[it.key];
@@ -1440,8 +1288,6 @@ textarea.css{
       });
       shadowCb.checked = !!adv.shadow;
       if (document.activeElement !== cssBox) cssBox.value = adv.css || "";
-      if (document.activeElement !== urlInput) urlInput.value = remoteUrl || "";
-      renderRemoteStat();
     }
 
     function setColor(key, value) {
@@ -1544,8 +1390,6 @@ textarea.css{
     if (a) adv = a;
     applyAdv();
 
-    remoteUrl = readRemote();
-
     // 方便量測：記錄「主題已套用」的時間點（相對 navigationStart），可與 first-paint 比較
     try {
       document.documentElement.setAttribute("data-bw-at", String(Math.round(performance.now())));
@@ -1578,18 +1422,13 @@ textarea.css{
       /* ignore */
     }
 
-    // 外觀微調 + 遠端設定（localStorage 已先套用過，這裡補 chrome.storage 為準的值）
+    // 外觀微調（localStorage 已先套用過，這裡補 chrome.storage 為準的值）
     try {
       if (window.chrome && chrome.storage && chrome.storage.local) {
-        chrome.storage.local.get([ADV_KEY, REMOTE_KEY], (obj) => {
+        chrome.storage.local.get(ADV_KEY, (obj) => {
           if (obj && obj[ADV_KEY]) {
             adv = cleanAdv(obj[ADV_KEY]);
             applyAdv();
-          }
-          if (obj && obj[REMOTE_KEY]) remoteUrl = String(obj[REMOTE_KEY] || "");
-          if (remoteUrl) {
-            syncRemote().then(() => {});
-            scheduleRemote();
           }
         });
       }
@@ -1608,10 +1447,6 @@ textarea.css{
         if (changes[ADV_KEY] && changes[ADV_KEY].newValue) {
           adv = cleanAdv(changes[ADV_KEY].newValue);
           applyAdv();
-        }
-        if (changes[REMOTE_KEY]) {
-          remoteUrl = String(changes[REMOTE_KEY].newValue || "");
-          scheduleRemote();
         }
         if (!changes[STORAGE_KEY]) return;
         const v = changes[STORAGE_KEY].newValue;
@@ -1977,14 +1812,80 @@ textarea.css{
     }
   }
 
-  function resolveOrderId(raw) {
-    const digits = raw.replace(/\D/g, "");
-    if (digits.length === 9) return digits;
+  /* 訂單號格式：YY MM NNNNN（例：261200034 = 26 年 12 月 第 00034 張）
+     輸入規則：
+       - 9 位：完整單號，直接開
+       - 1–5 位：當月訂單序號 → 今年 + 本月 + 左補零到 5 位（123 → 261200123）
+       - 6–8 位且前兩位是月份 01–12：最近一次發生的該月 + 左補零
+         （0201234 在 2026/12 打 → 260201234；在 2027/01 打 → 260201234 也是去年 2 月）
+       - 8 位且前兩位像年份、接著兩位是月份：直接補成 9 位（26120003 → 261200003）
+       - 其他：退回「今年 + 本月 + 最後 5 位」 */
+  function resolveOrderQuery(raw) {
+    const digits = String(raw || "").replace(/\D/g, "");
+    if (!digits) return null;
+
     const now = new Date();
     const yy = String(now.getFullYear()).slice(-2);
     const mm = String(now.getMonth() + 1).padStart(2, "0");
-    const num = digits.padStart(5, "0");
-    return yy + mm + num;
+    const pad5 = (s) => String(s).padStart(5, "0").slice(-5);
+    const isMonth = (s) => {
+      const n = Number(s);
+      return n >= 1 && n <= 12;
+    };
+    const isYear = (s) => {
+      const n = Number(s);
+      return n >= 20 && n <= 39;
+    };
+    /* 指定月份時要挑「最近一次發生」的那一年：
+       例如現在是 2027/01，打 0201234 指的是 2026 年 2 月（已發生），不是還沒到的 2027 年 2 月。
+       規則：目標月份 > 目前月份 → 去年；否則 → 今年。 */
+    const yearForMonth = (monthNum) =>
+      monthNum > now.getMonth() + 1
+        ? now.getFullYear() - 1
+        : now.getFullYear();
+
+    if (digits.length >= 9) {
+      return { id: digits.slice(0, 9), note: "完整單號" };
+    }
+
+    if (digits.length <= 5) {
+      return {
+        id: yy + mm + pad5(digits),
+        note: `當月 ${yy}/${mm} ＋ ${pad5(digits)}`,
+      };
+    }
+
+    const head2 = digits.slice(0, 2);
+    const rest = digits.slice(2);
+
+    if (isMonth(head2) && rest.length <= 5) {
+      const monthNum = Number(head2);
+      const targetYear = yearForMonth(monthNum);
+      const targetYy = String(targetYear).slice(-2);
+      return {
+        id: targetYy + head2 + pad5(rest),
+        note: `${targetYear} 年 ${head2} 月 ＋ ${pad5(rest)}`,
+      };
+    }
+
+    if (digits.length === 8 && isYear(head2) && isMonth(digits.slice(2, 4))) {
+      const monthPart = digits.slice(2, 4);
+      const tail = digits.slice(4);
+      return {
+        id: head2 + monthPart + pad5(tail),
+        note: `${head2} 年 ${monthPart} 月 ＋ ${pad5(tail)}`,
+      };
+    }
+
+    return {
+      id: yy + mm + pad5(digits),
+      note: `當月 ${yy}/${mm} ＋ ${pad5(digits)}`,
+    };
+  }
+
+  function resolveOrderId(raw) {
+    const resolved = resolveOrderQuery(raw);
+    return resolved ? resolved.id : "";
   }
 
   /* 訂單框要放的位置：右側面板 NOTES 卡片下面（面板最底） */
@@ -2016,9 +1917,9 @@ textarea.css{
       wrap.id = "bw-order-box";
       wrap.style.cssText = [
         "display:flex",
-        "flex-direction:row",
-        "align-items:center",
-        "gap:8px",
+        "flex-direction:column",
+        "align-items:stretch",
+        "gap:6px",
         "box-sizing:border-box",
         "width:100%",
         "margin:10px 0 18px",
@@ -2028,9 +1929,18 @@ textarea.css{
         "background:#fff",
       ].join(";");
 
+      const row = document.createElement("div");
+      row.style.cssText = [
+        "display:flex",
+        "flex-direction:row",
+        "align-items:center",
+        "gap:8px",
+        "width:100%",
+      ].join(";");
+
       const input = document.createElement("input");
       input.type = "text";
-      input.placeholder = "Order #";
+      input.placeholder = "123 / 0201234 / 261200034";
       input.style.cssText = [
         "flex:1 1 auto",
         "min-width:0",
@@ -2060,12 +1970,38 @@ textarea.css{
         "line-height:1.4",
       ].join(";");
 
+      const hint = document.createElement("div");
+      hint.className = "bw-order-hint";
+      hint.style.cssText = [
+        "display:none",
+        "font-size:11px",
+        "line-height:1.4",
+        "color:#6b7280",
+        "white-space:nowrap",
+        "overflow:hidden",
+        "text-overflow:ellipsis",
+      ].join(";");
+
+      /* 邊打邊顯示會開啟哪一張單，避免打錯月份／序號就直接跳走 */
+      function refreshHint() {
+        const resolved = resolveOrderQuery(input.value.trim());
+        if (!resolved) {
+          hint.style.display = "none";
+          hint.textContent = "";
+          return;
+        }
+        hint.style.display = "block";
+        hint.textContent = `→ ${resolved.id}（${resolved.note}）`;
+      }
+
       function openOrder() {
         const raw = input.value.trim();
         if (!raw) return;
         const id = resolveOrderId(raw);
+        if (!id) return;
         window.open(ORDER_BASE + id, "_blank", "noopener,noreferrer");
         input.value = "";
+        refreshHint();
         input.focus();
       }
 
@@ -2073,11 +2009,14 @@ textarea.css{
       input.addEventListener("keydown", (e) => {
         if (e.key === "Enter") openOrder();
       });
+      input.addEventListener("input", refreshHint);
       btn.addEventListener("mouseover", () => { btn.style.background = "#1557b0"; });
       btn.addEventListener("mouseout", () => { btn.style.background = "#1a73e8"; });
 
-      wrap.appendChild(input);
-      wrap.appendChild(btn);
+      row.appendChild(input);
+      row.appendChild(btn);
+      wrap.appendChild(row);
+      wrap.appendChild(hint);
 
       host.appendChild(wrap);
     } catch (e) {
