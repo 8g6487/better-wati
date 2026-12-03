@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Betterwati —— Wati 主題 / 介面精簡
 // @namespace    betterwati
-// @version      1.3.5
+// @version      1.3.7
 // @description  Wati 團隊收件箱：自訂配色主題、介面精簡、對話排序、訂單號連結、訂單框
 // @author       betterwati
 // @match        https://live.wati.io/7/*
@@ -55,6 +55,7 @@
   "use strict";
 
   const ATTR = "data-bw-theme";
+  const ADV_ATTR = "data-bw-adv";
   const DARK_ATTR = "data-bw-dark";
   const CORE_STYLE_ID = "bw-theme-core";
   const VAR_STYLE_ID = "bw-theme-vars";
@@ -123,10 +124,13 @@
   /* ------------------------------------------------------------------ */
 
   function derive(c) {
-    const surface = c.surface || "#ffffff";
-    const bg = c.bg || "#efeef6";
-    const text = c.text || "#1b1d1c";
-    const accent = c.accent || "#1f934c";
+    // 顏色一律先過白名單驗證：localStorage 是可以被頁面腳本改寫的，
+    // 直接拼接未驗證的值等於讓人有機會插入任意 CSS。
+    const safeHex = (v, fallback) => normalizeHex(v) || fallback;
+    const surface = safeHex(c.surface, "#ffffff");
+    const bg = safeHex(c.bg, "#efeef6");
+    const text = safeHex(c.text, "#1b1d1c");
+    const accent = safeHex(c.accent, "#1f934c");
     const isDark = luminance(surface) < 0.42;
 
     const rail = isDark ? mix(bg, surface, 0.55) : mix(bg, surface, 0.6);
@@ -141,8 +145,8 @@
     const accentSubtle = mix(surface, accent, isDark ? 0.24 : 0.1);
     const accentSubtleHover = mix(surface, accent, isDark ? 0.34 : 0.18);
 
-    const bubbleIn = c.in || (isDark ? mix(surface, accent, 0.22) : "#dcf0e4");
-    const bubbleOut = c.out || mix(surface, accent, isDark ? 0.18 : 0.07);
+    const bubbleIn = safeHex(c.in, isDark ? mix(surface, accent, 0.22) : "#dcf0e4");
+    const bubbleOut = safeHex(c.out, mix(surface, accent, isDark ? 0.18 : 0.07));
 
     return {
       isDark,
@@ -946,7 +950,8 @@ html[data-bw-theme] #bw-time-filter-bar button.on{background-color:var(--bw-acce
   }
 
   function advCss(a) {
-    const sel = "html[" + ATTR + "]";
+    // 不綁 data-bw-theme：使用者按「還原預設」或還沒選主題時，微調也要生效
+    const sel = "html[" + ADV_ATTR + "]";
     const out = [];
     const z = clamp(Number(a.fs) / 100 || 1, 0.5, 1.6);
     if (Math.abs(z - 1) > 0.001) {
@@ -973,6 +978,11 @@ html[data-bw-theme] #bw-time-filter-bar button.on{background-color:var(--bw-acce
   }
 
   function applyAdv() {
+    try {
+      document.documentElement.setAttribute(ADV_ATTR, "1");
+    } catch (e) {
+      /* ignore */
+    }
     const css = advCss(adv);
     let st = document.getElementById(ADV_STYLE_ID);
     if (!css) {
@@ -1279,15 +1289,20 @@ textarea.css{
       }, 250);
     });
 
+    // Shadow DOM 裡 document.activeElement 只會是 host，要比 root.activeElement 才對
+    function activeEl() {
+      return (root && root.activeElement) || document.activeElement;
+    }
+
     function renderAdv() {
       ADV_ITEMS.forEach((it) => {
         const { range, val } = advInputs[it.key];
         const v = Number(adv[it.key]);
-        if (document.activeElement !== range) range.value = String(v);
+        if (activeEl() !== range) range.value = String(v);
         val.textContent = v + it.unit;
       });
       shadowCb.checked = !!adv.shadow;
-      if (document.activeElement !== cssBox) cssBox.value = adv.css || "";
+      if (activeEl() !== cssBox) cssBox.value = adv.css || "";
     }
 
     function setColor(key, value) {
@@ -1311,7 +1326,7 @@ textarea.css{
         const v = colors[f.key] || "#000000";
         const { colorInput, hexInput } = inputs[f.key];
         if (colorInput.value !== v) colorInput.value = v;
-        if (document.activeElement !== hexInput) hexInput.value = v;
+        if (activeEl() !== hexInput) hexInput.value = v;
       });
       HIDE_ITEMS.forEach((it) => {
         if (hideInputs[it.key]) hideInputs[it.key].checked = !!hideCfg[it.key];
@@ -1532,6 +1547,11 @@ textarea.css{
   var start = function () {// content.js
 (function () {
   const ORDER_BASE = "https://shop.pegasus.hk/portal/orders/";
+
+  // 舊版會強制把左側團隊收件箱收起來（與主題面板的「左欄導覽列」開關打架），
+  // 這裡把舊版留下的樣式清掉，避免升級後側欄仍是隱藏的。
+  const staleCollapseStyle = document.getElementById("bw-sidebar-hide");
+  if (staleCollapseStyle) staleCollapseStyle.remove();
 
   // 僅匹配「獨立存在」的 2 開頭 9 位數訂單號
   // 前後都不能再接其他數字，避免從電話號碼 / 較長數字中誤抓
@@ -2311,105 +2331,6 @@ textarea.css{
   // 首次掃描
   scanAll();
 
-  let teamInboxCollapsed = false;
-
-  function injectCollapseStyle(selector) {
-    if (document.getElementById("bw-sidebar-hide")) return;
-    const tag = document.createElement("style");
-    tag.id = "bw-sidebar-hide";
-    tag.textContent = `${selector}{display:none!important;}`;
-    document.head.appendChild(tag);
-  }
-
-  // Walk up from el to find the first ancestor whose class list has a sc-* identifier
-  // and whose width is > 150px — that's the stable styled-components sidebar root
-  function getSidebarScClass(el) {
-    let cur = el.parentElement;
-    for (let i = 0; i < 15; i++) {
-      if (!cur || cur === document.body) break;
-      if (cur.offsetWidth > 150) {
-        const scClass = Array.from(cur.classList).find(c => c.startsWith("sc-"));
-        if (scClass) return scClass;
-      }
-      cur = cur.parentElement;
-    }
-    return null;
-  }
-
-  function collapseTeamInbox() {
-    const svgs = document.querySelectorAll('svg[width="20"][height="20"]');
-    for (const svg of svgs) {
-      const path = svg.querySelector("path");
-      if (!path) continue;
-      const d = path.getAttribute("d") || "";
-      if (d.includes("M8.5 5V16") && d.includes("M7.5 5H5")) {
-        const btn = svg.parentElement;
-        if (btn) {
-          const scClass = getSidebarScClass(btn);
-          if (scClass) {
-            // Target the sc-* class — React always re-applies it, so CSS survives re-renders
-            injectCollapseStyle(`.${scClass}`);
-            teamInboxCollapsed = true;
-            return;
-          }
-        }
-      }
-    }
-    // Fallback: known selectors only, no button click
-    const leftPanel = document.querySelector(
-      "#leftSideTeamInbox, [data-testid='teamInbox-leftSide']"
-    );
-    if (leftPanel) {
-      const scClass = Array.from(leftPanel.classList).find(c => c.startsWith("sc-"));
-      injectCollapseStyle(scClass ? `.${scClass}` : "#leftSideTeamInbox, [data-testid='teamInbox-leftSide']");
-      teamInboxCollapsed = true;
-    }
-  }
-
-  // Auto-collapse team inbox panel once on load
-  (function collapseTeamInboxOnce() {
-    let attempts = 0;
-    const interval = setInterval(() => {
-      attempts++;
-      collapseTeamInbox();
-      if (teamInboxCollapsed || attempts >= 30) clearInterval(interval);
-    }, 500);
-  })();
-
-  // Re-collapse after window resize (app re-opens sidebar on resize)
-  let resizeCollapseTimer = null;
-  window.addEventListener("resize", () => {
-    if (resizeCollapseTimer) clearTimeout(resizeCollapseTimer);
-    resizeCollapseTimer = setTimeout(() => {
-      const leftPanel = document.querySelector(
-        "#leftSideTeamInbox, [data-testid='teamInbox-leftSide']"
-      );
-      // Only collapse if we can confirm the panel is open; skip if selector not found
-      if (leftPanel && leftPanel.offsetWidth > 50) {
-        teamInboxCollapsed = false;
-        collapseTeamInbox();
-      }
-    }, 400);
-  });
-
-  let recollapseTimer = null;
-  let isCollapsing = false;
-  function recollapseIfOpen() {
-    if (isCollapsing) return;
-    if (recollapseTimer) clearTimeout(recollapseTimer);
-    recollapseTimer = setTimeout(() => {
-      const leftPanel = document.querySelector(
-        "#leftSideTeamInbox, [data-testid='teamInbox-leftSide']"
-      );
-      if (leftPanel && leftPanel.offsetWidth > 50) {
-        isCollapsing = true;
-        teamInboxCollapsed = false;
-        collapseTeamInbox();
-        setTimeout(() => { isCollapsing = false; }, 800);
-      }
-    }, 400);
-  }
-
   // 觀察整個 team inbox / body 變化
   const inboxRoot =
     document.querySelector('[data-testid="teamInbox-content"]') ||
@@ -2433,7 +2354,6 @@ textarea.css{
 
     function onUrlChange() {
       scheduleScan(300);
-      recollapseIfOpen();
     }
 
     history.pushState = function () {
