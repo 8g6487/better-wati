@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Betterwati —— Wati 主題 / 介面精簡
 // @namespace    betterwati
-// @version      1.3.7
+// @version      1.3.9
 // @description  Wati 團隊收件箱：自訂配色主題、介面精簡、對話排序、訂單號連結、訂單框
 // @author       betterwati
 // @match        https://live.wati.io/7/*
@@ -1751,6 +1751,11 @@ textarea.css{
       #bw-order-box {
         margin-top: auto !important;
       }
+
+      /* 「立即連結 Instagram」每日引導彈窗（Wati 的 onboarding tour，srcdoc iframe） */
+      [data-bw-hide="tour"] {
+        display: none !important;
+      }
     `;
     document.head.appendChild(style);
   }
@@ -2260,6 +2265,45 @@ textarea.css{
     }
   }
 
+  /* Wati 的引導／提示彈窗（「立即連結 Instagram」那類）都是同一個套路：
+     一個 srcdoc iframe 放內容，外面一層覆蓋整個畫面的 fixed/absolute 遮罩。
+     srcdoc 是跨來源讀不到內容，但屬性本身可讀，所以用「結構」判斷：
+     只要遮罩蓋住 ≥60% 畫面、裡面有 srcdoc iframe，就整層標記隱藏。
+     一般內嵌（Wati AI／Chargebee／feedback／hCaptcha）不是 srcdoc，不會受影響。 */
+  function hideTourOverlays(root = document) {
+    try {
+      root.querySelectorAll("iframe").forEach((frame) => {
+        if (frame.closest("#bw-theme-host")) return;
+        if (frame.getAttribute("data-bw-keep") === "1") return;
+        if (!frame.hasAttribute("srcdoc")) return;
+
+        let target = null;
+        let node = frame.parentElement;
+        for (let i = 0; i < 8 && node && node !== document.body; i++) {
+          const rect = node.getBoundingClientRect();
+          const pos = getComputedStyle(node).position;
+          const covers =
+            rect.width >= window.innerWidth * 0.6 &&
+            rect.height >= window.innerHeight * 0.6;
+
+          if (covers && (pos === "fixed" || pos === "absolute")) {
+            target = node;
+            break;
+          }
+          node = node.parentElement;
+        }
+
+        // 找不到覆蓋畫面的遮罩就不動，避免誤傷正常內嵌
+        if (!target) return;
+        if (target.getAttribute("data-bw-hide") !== "tour") {
+          target.setAttribute("data-bw-hide", "tour");
+        }
+      });
+    } catch (e) {
+      console.error("hideTourOverlays error:", e);
+    }
+  }
+
   function scanAll() {
     try {
       if (scanAll.isRunning) return;
@@ -2310,6 +2354,7 @@ textarea.css{
         injectOrderBox(document);
         injectTimeFilterBar();
         injectPageStyles();
+        hideTourOverlays(document);
         if (sortState.dir) sortConversations(sortState.dir);
         filterStatusDropdownOptions(document);
       } finally {
