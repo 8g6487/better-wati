@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Betterwati —— Wati 主題 / 介面精簡
 // @namespace    betterwati
-// @version      1.3.9
+// @version      1.3.10
 // @description  Wati 團隊收件箱：自訂配色主題、介面精簡、對話排序、訂單號連結、訂單框
 // @author       betterwati
 // @match        https://live.wati.io/7/*
@@ -2265,38 +2265,87 @@ textarea.css{
     }
   }
 
-  /* Wati 的引導／提示彈窗（「立即連結 Instagram」那類）都是同一個套路：
-     一個 srcdoc iframe 放內容，外面一層覆蓋整個畫面的 fixed/absolute 遮罩。
-     srcdoc 是跨來源讀不到內容，但屬性本身可讀，所以用「結構」判斷：
-     只要遮罩蓋住 ≥60% 畫面、裡面有 srcdoc iframe，就整層標記隱藏。
+  /* Wati 的引導／提示彈窗（「立即連結 Instagram」「TikTok 現已登陸 Wati」那類）
+     都是同一個套路：srcdoc iframe 放內容，外面（或它自己）鋪一層蓋住畫面的遮罩。
+     srcdoc 是跨來源讀不到內容，但屬性本身可讀，所以用「結構」判斷。
      一般內嵌（Wati AI／Chargebee／feedback／hCaptcha）不是 srcdoc，不會受影響。 */
+
+  function coversViewport(el) {
+    const rect = el.getBoundingClientRect();
+    return (
+      rect.width >= window.innerWidth * 0.6 &&
+      rect.height >= window.innerHeight * 0.6
+    );
+  }
+
+  function isPositioned(el) {
+    const pos = getComputedStyle(el).position;
+    return pos === "fixed" || pos === "absolute";
+  }
+
+  /* 有些彈窗掛在 open shadow root 裡，document.querySelectorAll 看不到 */
+  let lastShadowScanAt = 0;
+  function collectIframes(root, out, depth) {
+    if (!root || depth > 3) return out;
+    root.querySelectorAll("iframe").forEach((f) => out.push(f));
+    root.querySelectorAll("*").forEach((el) => {
+      if (el.shadowRoot) collectIframes(el.shadowRoot, out, depth + 1);
+    });
+    return out;
+  }
+
   function hideTourOverlays(root = document) {
     try {
-      root.querySelectorAll("iframe").forEach((frame) => {
+      let frames = [];
+      frames = Array.prototype.slice.call(root.querySelectorAll("iframe"));
+      if (Date.now() - lastShadowScanAt > 3000) {
+        lastShadowScanAt = Date.now();
+        collectIframes(root, frames, 0);
+      }
+
+      frames.forEach((frame) => {
+        if (!frame || !frame.isConnected) return;
         if (frame.closest("#bw-theme-host")) return;
         if (frame.getAttribute("data-bw-keep") === "1") return;
         if (!frame.hasAttribute("srcdoc")) return;
 
         let target = null;
+
+        // ① 往上找「fixed/absolute 且蓋住畫面」的遮罩容器
         let node = frame.parentElement;
         for (let i = 0; i < 8 && node && node !== document.body; i++) {
-          const rect = node.getBoundingClientRect();
-          const pos = getComputedStyle(node).position;
-          const covers =
-            rect.width >= window.innerWidth * 0.6 &&
-            rect.height >= window.innerHeight * 0.6;
-
-          if (covers && (pos === "fixed" || pos === "absolute")) {
+          if (coversViewport(node) && isPositioned(node)) {
             target = node;
             break;
           }
           node = node.parentElement;
         }
 
-        // 找不到覆蓋畫面的遮罩就不動，避免誤傷正常內嵌
+        // ② 有些引導是整個 iframe 自己鋪滿畫面
+        if (!target && (isPositioned(frame) || coversViewport(frame))) {
+          target = frame;
+        }
+
+        // ③ 再退一步：往上找第一個蓋住畫面的祖先（不管 position）
+        if (!target) {
+          let up = frame.parentElement;
+          for (let i = 0; i < 8 && up && up !== document.body; i++) {
+            if (coversViewport(up)) {
+              target = up;
+              break;
+            }
+            up = up.parentElement;
+          }
+        }
+
+        // 找不到任何「蓋住畫面」的容器就不動，避免誤傷正常內嵌
         if (!target) return;
         if (target.getAttribute("data-bw-hide") !== "tour") {
           target.setAttribute("data-bw-hide", "tour");
+        }
+        // shadow DOM 裡吃不到外層 CSS，所以同時用 inline style 保證真的消失
+        if (getComputedStyle(target).display !== "none") {
+          target.style.setProperty("display", "none", "important");
         }
       });
     } catch (e) {
